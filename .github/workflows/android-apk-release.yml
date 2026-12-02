@@ -1,0 +1,85 @@
+name: Android APK Build & Release
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Generate V1/V2/V3 Release Signing Keystore
+        run: |
+          mkdir -p keystore dist
+          keytool -genkeypair -v \
+            -keystore keystore/release.jks \
+            -alias aipop_studio \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "aipop_studio_2026" \
+            -keypass "aipop_studio_2026" \
+            -dname "CN=AIPOP AIHAHA Studio, OU=Mobile, O=CCD-AIGC, L=Shanghai, ST=SH, C=CN"
+
+      - name: Run Unit Tests & Assemble Signed Release + Debug APKs
+        env:
+          SIGNING_STORE_FILE: ${{ github.workspace }}/keystore/release.jks
+          SIGNING_STORE_PASSWORD: aipop_studio_2026
+          SIGNING_KEY_ALIAS: aipop_studio
+          SIGNING_KEY_PASSWORD: aipop_studio_2026
+        run: |
+          gradle testDebugUnitTest assembleDebug assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk dist/aipop-aihaha-v1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/aipop-aihaha-v1.0.0-debug.apk
+          APKSIGNER=$(ls -1 $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose dist/aipop-aihaha-v1.0.0.apk
+          cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Upload APK Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aipop-aihaha-apks
+          path: |
+            dist/aipop-aihaha-v1.0.0.apk
+            dist/aipop-aihaha-v1.0.0-debug.apk
+            dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release v1.0.0
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "AIPOP × AIHAHA Android v1.0.0 (口袋双站合一正式版)"
+          body: |
+            ## AIPOP × AIHAHA Android v1.0.0 正式签名版 APK
+            面向 AI 独立开发者、一人公司（OPC）与多模态视觉创作者的原装 Kotlin + Jetpack Compose 手机客户端：
+            - **💰 美日韩畅销实况 & 每日精选**：直采 US / JP / KR App Store 真实吸金榜 + CCD-AIGC 每日筛选，内置离线核验快照，支持一键复制 **MVP 指令** 与 **`DESIGN.md` 视觉规范**。
+            - **🐙 开源排雷 & 多模态底座**：GitHub 10万星+ AI 仓库多租户 SaaS 许可证排雷（区分 `MIT`/`Apache-2.0` vs `NOASSERTION` 受限条款）、ComfyUI 百万节点与插件差评切口。
+            - **🧮 订阅毛利 & 硬付费墙沙盘**：多模态按张/按秒 + 实时大模型 Token 双模精算，支持 Apple 小微 `15%` / Stripe `3.5%+$0.30` / Apple `30%` 抽成与 12 个月回本预测。
+            - **🎨 随身多模态创作实验室**：`16/32/64` 潜空间步长对齐、`4n+1` 视频帧数换算、**零存储权限调起手机相册无损测尺寸并提取 5 色 `#HEX` 主色卡**、双格式 ComfyUI JSON 节点与商用权重排雷器。
+            - **★ 本地立项备选库**：支持一键汇总系统分享（微信/Telegram/Claude/Notion）立项尽调指令，支持暖纸/暗房双主题切换。
+
+            ### 手机直接安装说明
+            下载下方 **`aipop-aihaha-v1.0.0.apk`**（已完成 V1+V2+V3 签名，Android 8.0+ 通用）即可直接安装体验。
+          files: |
+            dist/aipop-aihaha-v1.0.0.apk
+            dist/aipop-aihaha-v1.0.0-debug.apk
+            dist/SHA256SUMS.txt

@@ -1,0 +1,2 @@
+-keep class news.aipop.studio.data.** { *; }
+-dontwarn kotlin.**
